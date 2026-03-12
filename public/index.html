@@ -1,0 +1,636 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>SSH Terminal</title>
+  <link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/@xterm/xterm@5.5.0/css/xterm.min.css">
+  <style>
+    * { margin: 0; padding: 0; box-sizing: border-box; }
+    :root {
+      --bg: #0d1117;
+      --surface: #161b22;
+      --border: #30363d;
+      --text: #e6edf3;
+      --text-dim: #8b949e;
+      --accent: #58a6ff;
+      --green: #3fb950;
+      --orange: #d29922;
+      --red: #f85149;
+    }
+    body {
+      font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Helvetica, Arial, sans-serif;
+      background: var(--bg);
+      color: var(--text);
+      height: 100vh;
+      display: flex;
+    }
+
+    /* Sidebar */
+    #sidebar {
+      width: 320px;
+      min-width: 320px;
+      background: var(--surface);
+      border-right: 1px solid var(--border);
+      display: flex;
+      flex-direction: column;
+      overflow: hidden;
+    }
+    #sidebar-header {
+      padding: 20px;
+      border-bottom: 1px solid var(--border);
+    }
+    #sidebar-header h1 {
+      font-size: 18px;
+      font-weight: 600;
+      display: flex;
+      align-items: center;
+      gap: 8px;
+    }
+    #sidebar-header h1 .icon { font-size: 20px; }
+    #sidebar-header .count {
+      font-size: 12px;
+      color: var(--text-dim);
+      margin-top: 4px;
+    }
+    #search {
+      margin: 12px 16px 8px;
+      padding: 8px 12px;
+      background: var(--bg);
+      border: 1px solid var(--border);
+      border-radius: 6px;
+      color: var(--text);
+      font-size: 13px;
+      outline: none;
+      width: calc(100% - 32px);
+    }
+    #search:focus { border-color: var(--accent); }
+    #host-list {
+      flex: 1;
+      overflow-y: auto;
+      padding: 8px;
+    }
+    #host-list::-webkit-scrollbar { width: 6px; }
+    #host-list::-webkit-scrollbar-thumb { background: var(--border); border-radius: 3px; }
+
+    .host-card {
+      padding: 12px 14px;
+      border-radius: 8px;
+      cursor: pointer;
+      transition: all 0.15s;
+      margin-bottom: 4px;
+      border: 1px solid transparent;
+    }
+    .host-card:hover { background: rgba(88,166,255,0.08); border-color: var(--border); }
+    .host-card.active { background: rgba(88,166,255,0.12); border-color: var(--accent); }
+    .host-card .alias {
+      font-weight: 600;
+      font-size: 14px;
+      display: flex;
+      align-items: center;
+      gap: 8px;
+    }
+    .host-card .alias .dot {
+      width: 8px;
+      height: 8px;
+      border-radius: 50%;
+      background: var(--text-dim);
+      flex-shrink: 0;
+    }
+    .host-card.active .alias .dot,
+    .host-card.connected .alias .dot { background: var(--green); }
+    .host-card .details {
+      margin-top: 4px;
+      padding-left: 16px;
+      font-size: 12px;
+      color: var(--text-dim);
+      display: flex;
+      flex-direction: column;
+      gap: 2px;
+    }
+    .host-card .details span { display: flex; align-items: center; gap: 6px; }
+    .host-card .badge {
+      display: inline-block;
+      font-size: 10px;
+      padding: 1px 6px;
+      border-radius: 10px;
+      background: rgba(210,153,34,0.15);
+      color: var(--orange);
+      margin-left: auto;
+    }
+
+    /* Main area */
+    #main {
+      flex: 1;
+      display: flex;
+      flex-direction: column;
+      overflow: hidden;
+    }
+    #tab-bar {
+      display: flex;
+      background: var(--surface);
+      border-bottom: 1px solid var(--border);
+      overflow-x: auto;
+      min-height: 40px;
+    }
+    #tab-bar::-webkit-scrollbar { height: 0; }
+    .tab {
+      padding: 10px 16px;
+      font-size: 13px;
+      color: var(--text-dim);
+      cursor: pointer;
+      border-bottom: 2px solid transparent;
+      white-space: nowrap;
+      display: flex;
+      align-items: center;
+      gap: 8px;
+      transition: all 0.15s;
+    }
+    .tab:hover { color: var(--text); background: rgba(255,255,255,0.03); }
+    .tab.active { color: var(--text); border-bottom-color: var(--accent); }
+    .tab .close-tab {
+      width: 18px;
+      height: 18px;
+      border-radius: 4px;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      font-size: 14px;
+      opacity: 0;
+      transition: all 0.1s;
+    }
+    .tab:hover .close-tab { opacity: 0.6; }
+    .tab .close-tab:hover { opacity: 1; background: rgba(255,255,255,0.1); }
+
+    #terminal-area {
+      flex: 1;
+      position: relative;
+      background: #0d1117;
+    }
+    .terminal-container {
+      position: absolute;
+      inset: 0;
+      padding: 8px;
+      display: none;
+    }
+    .terminal-container.active { display: block; }
+
+    /* Welcome screen */
+    #welcome {
+      position: absolute;
+      inset: 0;
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      justify-content: center;
+      color: var(--text-dim);
+      gap: 12px;
+    }
+    #welcome .big-icon { font-size: 48px; opacity: 0.4; }
+    #welcome p { font-size: 14px; }
+    #welcome kbd {
+      background: var(--surface);
+      border: 1px solid var(--border);
+      border-radius: 4px;
+      padding: 2px 6px;
+      font-size: 12px;
+    }
+
+    /* Status bar */
+    #status-bar {
+      height: 28px;
+      background: var(--surface);
+      border-top: 1px solid var(--border);
+      display: flex;
+      align-items: center;
+      padding: 0 12px;
+      font-size: 11px;
+      color: var(--text-dim);
+      gap: 16px;
+    }
+    #status-bar .status-dot {
+      width: 6px;
+      height: 6px;
+      border-radius: 50%;
+      display: inline-block;
+    }
+    .status-dot.green { background: var(--green); }
+    .status-dot.gray { background: var(--text-dim); }
+
+    /* Context menu */
+    #context-menu {
+      display: none;
+      position: fixed;
+      z-index: 1000;
+      background: var(--surface);
+      border: 1px solid var(--border);
+      border-radius: 8px;
+      padding: 4px;
+      min-width: 160px;
+      box-shadow: 0 8px 24px rgba(0,0,0,0.4);
+    }
+    #context-menu.visible { display: block; }
+    #context-menu .menu-item {
+      padding: 8px 12px;
+      font-size: 13px;
+      color: var(--text);
+      cursor: pointer;
+      border-radius: 4px;
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+    }
+    #context-menu .menu-item:hover { background: rgba(88,166,255,0.12); }
+    #context-menu .menu-item .shortcut {
+      font-size: 11px;
+      color: var(--text-dim);
+      margin-left: 24px;
+    }
+    #context-menu .menu-sep {
+      height: 1px;
+      background: var(--border);
+      margin: 4px 8px;
+    }
+
+    /* Toast notification */
+    #toast {
+      position: fixed;
+      bottom: 48px;
+      left: 50%;
+      transform: translateX(-50%) translateY(20px);
+      background: var(--surface);
+      border: 1px solid var(--border);
+      color: var(--text);
+      padding: 8px 16px;
+      border-radius: 6px;
+      font-size: 13px;
+      opacity: 0;
+      transition: all 0.2s;
+      pointer-events: none;
+      z-index: 2000;
+    }
+    #toast.show { opacity: 1; transform: translateX(-50%) translateY(0); }
+  </style>
+</head>
+<body>
+
+<div id="sidebar">
+  <div id="sidebar-header">
+    <h1><span class="icon">&#9000;</span> SSH Terminal</h1>
+    <div class="count" id="host-count">Loading...</div>
+  </div>
+  <input type="text" id="search" placeholder="Search servers..." autocomplete="off">
+  <div id="host-list"></div>
+</div>
+
+<div id="main">
+  <div id="tab-bar"></div>
+  <div id="terminal-area">
+    <div id="welcome">
+      <div class="big-icon">&#8594;</div>
+      <p>Select a server from the sidebar to connect</p>
+      <p>or press <kbd>Ctrl+K</kbd> to search</p>
+    </div>
+  </div>
+  <div id="status-bar">
+    <span><span class="status-dot green"></span> Ready</span>
+    <span id="active-sessions">0 active sessions</span>
+  </div>
+</div>
+
+<script src="https://cdn.jsdelivr.net/npm/@xterm/xterm@5.5.0/lib/xterm.min.js"></script>
+<script src="https://cdn.jsdelivr.net/npm/@xterm/addon-fit@0.10.0/lib/addon-fit.min.js"></script>
+<script src="https://cdn.jsdelivr.net/npm/@xterm/addon-web-links@0.11.0/lib/addon-web-links.min.js"></script>
+<script src="https://cdn.jsdelivr.net/npm/@xterm/addon-clipboard@0.1.0/lib/addon-clipboard.min.js"></script>
+<script>
+  const sessions = new Map(); // alias -> { ws, term, container, tab }
+  let activeSession = null;
+  let hosts = [];
+
+  // Fetch hosts
+  async function loadHosts() {
+    const res = await fetch('/api/hosts');
+    hosts = await res.json();
+    document.getElementById('host-count').textContent = `${hosts.length} servers configured`;
+    renderHosts();
+  }
+
+  function renderHosts(filter = '') {
+    const list = document.getElementById('host-list');
+    const f = filter.toLowerCase();
+    const filtered = hosts.filter(h =>
+      h.alias.toLowerCase().includes(f) ||
+      h.hostName.toLowerCase().includes(f) ||
+      h.user.toLowerCase().includes(f)
+    );
+
+    list.innerHTML = filtered.map(h => `
+      <div class="host-card ${sessions.has(h.alias) ? 'connected' : ''} ${activeSession === h.alias ? 'active' : ''}"
+           data-alias="${h.alias}" onclick="connectHost('${h.alias}')">
+        <div class="alias">
+          <span class="dot"></span>
+          ${h.alias}
+          ${h.hasProxy ? '<span class="badge">proxy</span>' : ''}
+        </div>
+        <div class="details">
+          <span>&#9741; ${h.hostName}${h.port !== '22' ? ':' + h.port : ''}</span>
+          <span>&#9775; ${h.user}</span>
+        </div>
+      </div>
+    `).join('');
+  }
+
+  function connectHost(alias) {
+    // If already connected, just switch to it
+    if (sessions.has(alias)) {
+      switchTab(alias);
+      return;
+    }
+
+    const wsProto = location.protocol === 'https:' ? 'wss' : 'ws';
+    const ws = new WebSocket(`${wsProto}://${location.host}/?host=${encodeURIComponent(alias)}`);
+
+    const container = document.createElement('div');
+    container.className = 'terminal-container';
+    container.id = `term-${alias}`;
+    document.getElementById('terminal-area').appendChild(container);
+
+    const term = new Terminal({
+      cursorBlink: true,
+      fontSize: 14,
+      fontFamily: "'JetBrains Mono', 'Fira Code', 'Cascadia Code', Menlo, monospace",
+      theme: {
+        background: '#0d1117',
+        foreground: '#e6edf3',
+        cursor: '#58a6ff',
+        cursorAccent: '#0d1117',
+        selectionBackground: 'rgba(88,166,255,0.3)',
+        black: '#484f58',
+        red: '#ff7b72',
+        green: '#3fb950',
+        yellow: '#d29922',
+        blue: '#58a6ff',
+        magenta: '#bc8cff',
+        cyan: '#39c5cf',
+        white: '#b1bac4',
+        brightBlack: '#6e7681',
+        brightRed: '#ffa198',
+        brightGreen: '#56d364',
+        brightYellow: '#e3b341',
+        brightBlue: '#79c0ff',
+        brightMagenta: '#d2a8ff',
+        brightCyan: '#56d4dd',
+        brightWhite: '#f0f6fc',
+      },
+      allowProposedApi: true,
+    });
+
+    const fitAddon = new FitAddon.FitAddon();
+    const webLinksAddon = new WebLinksAddon.WebLinksAddon();
+    term.loadAddon(fitAddon);
+    term.loadAddon(webLinksAddon);
+
+    term.open(container);
+    fitAddon.fit();
+
+    // Ctrl+Z = copy selection, Ctrl+V = paste, Ctrl+C passes through as SIGINT
+    term.attachCustomKeyEventHandler((e) => {
+      if (e.ctrlKey && e.key === 'z' && e.type === 'keydown') {
+        const sel = term.getSelection();
+        if (sel) {
+          navigator.clipboard.writeText(sel);
+          showToast('Copied to clipboard');
+        }
+        return false;
+      }
+      if (e.ctrlKey && e.key === 'v' && e.type === 'keydown') {
+        navigator.clipboard.readText().then(text => {
+          if (text && ws.readyState === WebSocket.OPEN) ws.send(text);
+        });
+        return false;
+      }
+      return true;
+    });
+
+    term.onData(data => {
+      if (ws.readyState === WebSocket.OPEN) ws.send(data);
+    });
+
+    ws.onmessage = (e) => term.write(e.data);
+
+    ws.onopen = () => {
+      const { cols, rows } = term;
+      ws.send(`\x01RESIZE:${cols},${rows}`);
+    };
+
+    ws.onclose = () => {
+      const card = document.querySelector(`.host-card[data-alias="${alias}"]`);
+      if (card) card.classList.remove('connected');
+      updateSessionCount();
+    };
+
+    // Handle resize
+    const resizeObs = new ResizeObserver(() => {
+      fitAddon.fit();
+      if (ws.readyState === WebSocket.OPEN) {
+        ws.send(`\x01RESIZE:${term.cols},${term.rows}`);
+      }
+    });
+    resizeObs.observe(container);
+
+    sessions.set(alias, { ws, term, container, fitAddon, resizeObs });
+    createTab(alias);
+    switchTab(alias);
+    updateSessionCount();
+    renderHosts(document.getElementById('search').value);
+  }
+
+  function createTab(alias) {
+    const tab = document.createElement('div');
+    tab.className = 'tab';
+    tab.dataset.alias = alias;
+    tab.innerHTML = `
+      <span>${alias}</span>
+      <span class="close-tab" onclick="event.stopPropagation(); closeSession('${alias}')">&times;</span>
+    `;
+    tab.addEventListener('click', () => switchTab(alias));
+    document.getElementById('tab-bar').appendChild(tab);
+  }
+
+  function switchTab(alias) {
+    activeSession = alias;
+
+    document.querySelectorAll('.tab').forEach(t =>
+      t.classList.toggle('active', t.dataset.alias === alias));
+
+    document.querySelectorAll('.terminal-container').forEach(c =>
+      c.classList.toggle('active', c.id === `term-${alias}`));
+
+    document.getElementById('welcome').style.display = 'none';
+
+    const session = sessions.get(alias);
+    if (session) {
+      setTimeout(() => {
+        session.fitAddon.fit();
+        session.term.focus();
+      }, 10);
+    }
+
+    renderHosts(document.getElementById('search').value);
+  }
+
+  function closeSession(alias) {
+    const session = sessions.get(alias);
+    if (!session) return;
+
+    session.ws.close();
+    session.term.dispose();
+    session.container.remove();
+    session.resizeObs.disconnect();
+    sessions.delete(alias);
+
+    // Remove tab
+    const tab = document.querySelector(`.tab[data-alias="${alias}"]`);
+    if (tab) tab.remove();
+
+    // Switch to another tab or show welcome
+    if (activeSession === alias) {
+      const remaining = [...sessions.keys()];
+      if (remaining.length > 0) {
+        switchTab(remaining[remaining.length - 1]);
+      } else {
+        activeSession = null;
+        document.getElementById('welcome').style.display = '';
+      }
+    }
+
+    updateSessionCount();
+    renderHosts(document.getElementById('search').value);
+  }
+
+  function updateSessionCount() {
+    const n = sessions.size;
+    document.getElementById('active-sessions').textContent =
+      `${n} active session${n !== 1 ? 's' : ''}`;
+  }
+
+  // Search
+  document.getElementById('search').addEventListener('input', (e) => {
+    renderHosts(e.target.value);
+  });
+
+  // Ctrl+K to focus search
+  document.addEventListener('keydown', (e) => {
+    if (e.ctrlKey && e.key === 'k') {
+      e.preventDefault();
+      document.getElementById('search').focus();
+    }
+  });
+
+  loadHosts();
+
+  // ── Copy & Paste ──────────────────────────────────
+
+  function showToast(msg) {
+    const t = document.getElementById('toast');
+    t.textContent = msg;
+    t.classList.add('show');
+    setTimeout(() => t.classList.remove('show'), 1500);
+  }
+
+  async function copySelection() {
+    if (!activeSession) return;
+    const session = sessions.get(activeSession);
+    if (!session) return;
+    const sel = session.term.getSelection();
+    if (!sel) { showToast('Nothing selected'); return; }
+    await navigator.clipboard.writeText(sel);
+    showToast('Copied to clipboard');
+  }
+
+  async function pasteClipboard() {
+    if (!activeSession) return;
+    const session = sessions.get(activeSession);
+    if (!session) return;
+    const text = await navigator.clipboard.readText();
+    if (text && session.ws.readyState === WebSocket.OPEN) {
+      session.ws.send(text);
+    }
+  }
+
+  // Ctrl+C / Ctrl+V handled inside xterm via attachCustomKeyEventHandler
+  // Ctrl+Shift+C/V still work as fallback
+  document.addEventListener('keydown', (e) => {
+    if (e.ctrlKey && !e.shiftKey && e.key === 'c') {
+      // Only intercept outside of terminal (terminal handles its own)
+      return;
+    }
+    if (e.ctrlKey && !e.shiftKey && e.key === 'v') {
+      return;
+    }
+    if (e.ctrlKey && e.shiftKey && e.key === 'C') {
+      e.preventDefault();
+      copySelection();
+    }
+    if (e.ctrlKey && e.shiftKey && e.key === 'V') {
+      e.preventDefault();
+      pasteClipboard();
+    }
+  });
+
+  // Right-click context menu
+  const ctxMenu = document.getElementById('context-menu');
+
+  document.getElementById('terminal-area').addEventListener('contextmenu', (e) => {
+    if (!activeSession) return;
+    e.preventDefault();
+    ctxMenu.style.left = Math.min(e.clientX, window.innerWidth - 180) + 'px';
+    ctxMenu.style.top = Math.min(e.clientY, window.innerHeight - 160) + 'px';
+    ctxMenu.classList.add('visible');
+
+    // Update copy item state
+    const session = sessions.get(activeSession);
+    const copyItem = document.getElementById('ctx-copy');
+    const sel = session ? session.term.getSelection() : '';
+    copyItem.style.opacity = sel ? '1' : '0.4';
+    copyItem.style.pointerEvents = sel ? 'auto' : 'none';
+  });
+
+  document.addEventListener('click', () => ctxMenu.classList.remove('visible'));
+  document.addEventListener('keydown', (e) => {
+    if (e.key === 'Escape') ctxMenu.classList.remove('visible');
+  });
+
+  document.getElementById('ctx-copy').addEventListener('click', () => {
+    ctxMenu.classList.remove('visible');
+    copySelection();
+  });
+  document.getElementById('ctx-paste').addEventListener('click', () => {
+    ctxMenu.classList.remove('visible');
+    pasteClipboard();
+  });
+  document.getElementById('ctx-select-all').addEventListener('click', () => {
+    ctxMenu.classList.remove('visible');
+    if (!activeSession) return;
+    const session = sessions.get(activeSession);
+    if (session) session.term.selectAll();
+  });
+  document.getElementById('ctx-clear').addEventListener('click', () => {
+    ctxMenu.classList.remove('visible');
+    if (!activeSession) return;
+    const session = sessions.get(activeSession);
+    if (session) session.term.clear();
+  });
+</script>
+
+<div id="context-menu">
+  <div class="menu-item" id="ctx-copy">Copy <span class="shortcut">Ctrl+Z</span></div>
+  <div class="menu-item" id="ctx-paste">Paste <span class="shortcut">Ctrl+V</span></div>
+  <div class="menu-sep"></div>
+  <div class="menu-item" id="ctx-select-all">Select All</div>
+  <div class="menu-item" id="ctx-clear">Clear Terminal</div>
+</div>
+
+<div id="toast"></div>
+</body>
+</html>

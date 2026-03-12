@@ -1,0 +1,17 @@
+{
+  "name": "ssh-web-terminal",
+  "version": "1.0.0",
+  "main": "server.js",
+  "scripts": {
+    "start": "node server.js"
+  },
+  "keywords": ["ssh", "terminal", "web", "xterm"],
+  "license": "MIT",
+  "description": "Web-based SSH terminal that reads ~/.ssh/config and lets you connect to servers with one click",
+  "dependencies": {
+    "express": "^5.2.1",
+    "node-pty": "^1.1.0",
+    "ssh-config": "^5.1.0",
+    "ws": "^8.19.0"
+  }
+}
