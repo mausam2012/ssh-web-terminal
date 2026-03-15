@@ -19,7 +19,7 @@ A lightweight web-based SSH terminal that reads your `~/.ssh/config` and present
 
 ```bash
 # Clone the repo
-git clone https://github.com/<your-username>/ssh-web-terminal.git
+git clone https://github.com/mausam2012/ssh-web-terminal.git
 cd ssh-web-terminal
 
 # Install dependencies
